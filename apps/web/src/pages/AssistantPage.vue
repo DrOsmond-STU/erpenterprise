@@ -10,12 +10,15 @@ import ReportHead from '@/components/ReportHead.vue';
 const TOOL_LABEL: Record<string, string> = {
   ringkasan_kpi: 'Ringkasan KPI', neraca_saldo: 'Neraca saldo', laba_rugi: 'Laba rugi', neraca: 'Neraca', konsolidasi: 'Konsolidasi',
   kartu_buku_besar: 'Kartu buku besar', daftar_jurnal: 'Jurnal umum', rekonsiliasi: 'Rekonsiliasi', bagan_akun: 'Bagan akun', saldo_kas_bank: 'Kas & bank',
+  piutang_usaha: 'Piutang usaha', hutang_usaha: 'Hutang usaha',
 };
 
 const store = useAssistant();
 const ctx = useContext();
 const session = useSession();
 const draft = ref('');
+/** Tanpa ANTHROPIC_API_KEY: halaman tetap dapat dipakai, dijawab dari templat data. */
+const limited = computed(() => !store.status?.enabled && store.status?.mode === 'terbatas');
 const loadingStatus = ref(true);
 const statusError = ref('');
 const list = ref<HTMLElement | null>(null);
@@ -27,6 +30,7 @@ const suggestions = computed(() => [
   'Berapa saldo kas dan bank saat ini per rekening?',
   'Apakah ada selisih rekonsiliasi atau jurnal yang masih menunggu posting?',
   'Jelaskan lima beban operasional terbesar periode ini.',
+  ...(limited.value && session.can('sales.invoice.read') ? ['Berapa piutang usaha yang lewat jatuh tempo?'] : []),
 ]);
 
 onMounted(async () => {
@@ -58,13 +62,23 @@ function onKey(e: KeyboardEvent) {
 
   <div v-if="loadingStatus" class="loading">Memuat…</div>
   <div v-else-if="statusError" class="empty-card"><Icon name="alert" /><div class="empty-title">Status asisten tidak dapat dimuat</div><div class="empty-note">{{ statusError }}</div></div>
-  <div v-else-if="!store.status?.enabled" class="empty-card">
+  <div v-else-if="!store.status?.enabled && !limited" class="empty-card">
     <Icon name="sparkles" />
     <div class="empty-title">Asisten AI belum diaktifkan</div>
     <div class="empty-note">Administrator perlu mengisi <code>ANTHROPIC_API_KEY</code> pada konfigurasi server, lalu menyalakan ulang API.</div>
   </div>
 
-  <article v-else class="card assistant">
+  <div v-if="!loadingStatus && !statusError && limited" class="assistant-mode" role="status">
+    <Icon name="sparkles" />
+    <div>
+      <strong>Mode terbatas — tanpa AI.</strong>
+      Kunci API Claude (<code>ANTHROPIC_API_KEY</code>) belum diisi di server, jadi asisten menjawab dengan templat dari data laporan:
+      kinerja &amp; target, laba rugi, neraca, neraca saldo, kas &amp; bank, piutang, hutang, rekonsiliasi, jurnal, kartu buku besar<template v-if="session.can('report.consolidated')">, dan perbandingan antar cabang</template>.
+      Isi kunci API lalu nyalakan ulang API untuk mengaktifkan analisis bebas oleh AI.
+    </div>
+  </div>
+
+  <article v-if="!loadingStatus && !statusError && (store.status?.enabled || limited)" class="card assistant">
     <div class="card-head">
       <div class="card-head-text">
         <h2 class="card-title">Percakapan</h2>
@@ -88,7 +102,7 @@ function onKey(e: KeyboardEvent) {
           <div v-if="m.tools?.length" class="assistant-tools">Data dibaca: {{ m.tools.map((t) => TOOL_LABEL[t] ?? t).join(', ') }}</div>
         </div>
       </div>
-      <div v-if="store.busy" class="assistant-msg is-assistant"><div class="assistant-bubble assistant-typing"><span /><span /><span /> Menganalisis data…</div></div>
+      <div v-if="store.busy" class="assistant-msg is-assistant"><div class="assistant-bubble assistant-typing"><span /><span /><span /> {{ limited ? 'Membaca data…' : 'Menganalisis data…' }}</div></div>
     </div>
 
     <form class="assistant-form" @submit.prevent="send()">
@@ -96,6 +110,7 @@ function onKey(e: KeyboardEvent) {
       <textarea id="assistant-input" ref="input" v-model="draft" class="textarea" rows="2" maxlength="4000" placeholder="Tulis pertanyaan… (Enter untuk kirim, Shift+Enter untuk baris baru)" :disabled="store.busy" @keydown="onKey" />
       <button class="btn btn-primary" type="submit" :disabled="store.busy || !draft.trim()"><Icon name="send" /> Kirim</button>
     </form>
-    <p class="assistant-disclaimer">Jawaban dibuat oleh AI dan dapat keliru. Periksa kembali angka penting pada laporan terkait sebelum mengambil keputusan.</p>
+    <p v-if="limited" class="assistant-disclaimer">Mode terbatas: jawaban disusun otomatis dari laporan sesuai hak akses Anda, tanpa analisis AI. Sebutkan cabang atau bulan di pertanyaan untuk cakupan lain.</p>
+    <p v-else class="assistant-disclaimer">Jawaban dibuat oleh AI dan dapat keliru. Periksa kembali angka penting pada laporan terkait sebelum mengambil keputusan.</p>
   </article>
 </template>

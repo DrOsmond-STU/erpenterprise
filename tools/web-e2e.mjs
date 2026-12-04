@@ -99,7 +99,15 @@ ok(await page.locator('.pill[data-tone=danger]').count() === 0, 'rekonsiliasi te
 console.log('Asisten AI');
 ok((await page.locator('.rail-link-text').allInnerTexts()).includes('Asisten AI'), 'menu Asisten AI tampil bagi akuntan senior');
 await page.goto(base + '/asisten'); await page.waitForSelector('.empty-title, .assistant', { timeout: 15000 });
-ok((await page.locator('.empty-title').innerText().catch(() => '')).includes('belum diaktifkan'), 'tanpa kunci API halaman asisten menjelaskan cara mengaktifkan');
+ok(await page.locator('.empty-title').count() === 0 && (await page.locator('.assistant-mode').innerText()).includes('Mode terbatas'), 'tanpa kunci API halaman asisten tetap terbuka dalam mode terbatas');
+await page.click('.assistant-suggest .chip >> nth=0');
+await page.waitForSelector('.assistant-msg.is-assistant .md table', { timeout: 15000 });
+ok((await page.locator('.assistant-msg.is-assistant .md').innerText()).includes('Ringkasan kinerja') && (await page.locator('.assistant-tools').innerText()).includes('Ringkasan KPI'), 'mode terbatas menjawab contoh pertanyaan dari data laporan');
+await page.fill('#assistant-input', 'halo'); await page.press('#assistant-input', 'Enter');
+await page.waitForFunction(() => document.querySelectorAll('.assistant-msg.is-assistant .md').length === 2, null, { timeout: 15000 });
+ok((await page.locator('.assistant-msg.is-assistant .md >> nth=1').innerText()).includes('Topik yang tersedia'), 'mode terbatas menampilkan daftar topik untuk pertanyaan yang tidak dikenali');
+await shot('19-asisten-terbatas');
+await page.click('button:has-text("Percakapan baru")');
 /* Respons asisten dicegat: menguji tampilan tanpa memanggil Claude API. */
 const chatBodies = [];
 const REPLY = [
@@ -120,6 +128,7 @@ await page.route('**/api/v1/assistant/chat', async (r) => {
   await r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ reply: REPLY, toolsUsed: [{ name: 'konsolidasi', ok: true }, { name: 'laba_rugi', ok: true }], usage: { inputTokens: 1, outputTokens: 1 }, model: 'claude-opus-5', stopReason: 'end_turn' }) });
 });
 await page.reload(); await page.waitForSelector('.assistant-suggest .chip', { timeout: 15000 });
+ok(await page.locator('.assistant-mode').count() === 0, 'banner mode terbatas tidak tampil bila AI aktif');
 await page.click('.assistant-suggest .chip >> nth=0');
 await page.waitForSelector('.assistant-typing', { timeout: 5000 }).catch(() => null);
 await page.waitForSelector('.assistant-msg.is-assistant .md table', { timeout: 15000 });

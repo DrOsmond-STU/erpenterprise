@@ -26,6 +26,7 @@ import { ReconciliationService } from '../ledger/reconciliation.service.js';
 import { ReportsService } from '../ledger/reports.service.js';
 import { SupplierPaymentsService } from '../purchasing/payments.service.js';
 import { InvoicesService } from '../sales/invoices.service.js';
+import { answerOffline, OFFLINE_MODEL, type OfflineContext, type ToolOutcome } from './assistant.offline.js';
 import { toolsFor, type ToolCall } from './assistant.tools.js';
 
 export interface ChatTurn { role: 'user' | 'assistant'; content: string }
@@ -82,11 +83,18 @@ export class AssistantService {
   /** Hanya untuk uji: mengganti klien Anthropic dengan tiruan. */
   useClientForTest(client: AssistantClient | null) { this.client = client; }
 
-  status() { return { enabled: this.client !== null, model: this.cfg.ASSISTANT_MODEL }; }
+  /**
+   * enabled = AI aktif (kunci API terisi). Tanpa kunci, asisten tetap dapat dipakai
+   * dalam mode "terbatas": pertanyaan dijawab dari templat data tanpa memanggil AI.
+   */
+  status() {
+    const ai = this.client !== null;
+    return { enabled: ai, mode: ai ? 'ai' as const : 'terbatas' as const, model: ai ? this.cfg.ASSISTANT_MODEL : OFFLINE_MODEL };
+  }
 
   async chat(u: RequestUser, s: ScopeContext, history: ChatTurn[], meta: { requestId: string; ip?: string; userAgent?: string }): Promise<ChatResult> {
     const client = this.client;
-    if (!client) throw new DomainError('ASSISTANT_DISABLED', 'Asisten AI belum dikonfigurasi di server (ANTHROPIC_API_KEY kosong).', HttpStatus.SERVICE_UNAVAILABLE);
+    if (!client) return this.chatOffline(u, s, history, meta);
 
     const tools = toolsFor(u);
     const system = [{ type: 'text' as const, text: SYSTEM_PROMPT }, { type: 'text' as const, text: await this.contextNote(u, s, tools.map((t) => t.spec.name)) }];
@@ -145,30 +153,60 @@ export class AssistantService {
     }
     if (!reply.trim()) reply = 'Maaf, saya belum dapat menyusun jawaban. Coba ajukan pertanyaan yang lebih spesifik.';
 
-    await this.db.run(contextOf(u, s, meta.requestId), (c) => this.audit.record(c, {
+    await this.recordQuery(u, s, meta, { model, tools: used.map((t) => t.name), inputTokens: usage.inputTokens, outputTokens: usage.outputTokens, turns: history.length, stopReason });
+    return { reply, toolsUsed: used, usage, model, stopReason };
+  }
+
+  /** Mode terbatas: pertanyaan terakhir dicocokkan dengan alat lewat kata kunci, jawaban dari templat. */
+  private async chatOffline(u: RequestUser, s: ScopeContext, history: ChatTurn[], meta: { requestId: string; ip?: string; userAgent?: string }): Promise<ChatResult> {
+    const tools = toolsFor(u).map((t) => t.spec.name);
+    const call: ToolCall = { user: u, scope: s, requestId: meta.requestId };
+    const ctx: OfflineContext = await this.db.run(systemContext(u.companyId), async (c) => ({
+      branch: s.branch,
+      period: s.period,
+      /* Semua cabang perusahaan dikenali namanya; akses tetap diperiksa oleh alat. */
+      branches: await this.refs.branches(c, u.companyId),
+      periods: (await this.refs.periods(c, u.companyId)).map((p) => ({ id: p.id, label: p.label })),
+      tools,
+      allAllowed: u.branches === '*' || u.permissions.has('report.consolidated'),
+      allLabel: u.branches === '*' ? 'Semua cabang' : `Semua cabang yang dapat Anda akses (${u.branches.join(', ')})`,
+    }));
+    const question = history[history.length - 1]?.content ?? '';
+    const { reply, used } = await answerOffline(question, ctx, (name, input) => this.execTool(name, input, call, tools));
+    await this.recordQuery(u, s, meta, { model: OFFLINE_MODEL, tools: used.map((t) => t.name), inputTokens: 0, outputTokens: 0, turns: history.length, stopReason: 'mode_terbatas' });
+    return { reply, toolsUsed: used, usage: { inputTokens: 0, outputTokens: 0 }, model: OFFLINE_MODEL, stopReason: 'mode_terbatas' };
+  }
+
+  /** Jejak audit pertanyaan: alat yang dipakai + token, tanpa isi percakapan. */
+  private recordQuery(u: RequestUser, s: ScopeContext, meta: { requestId: string; ip?: string; userAgent?: string }, after: Record<string, unknown>) {
+    return this.db.run(contextOf(u, s, meta.requestId), (c) => this.audit.record(c, {
       companyId: u.companyId, branchCode: s.branch === 'ALL' ? null : s.branch, userId: u.id, sessionId: u.sessionId,
       action: 'assistant.query', entityType: 'assistant', entityId: null,
-      after: { model, tools: used.map((t) => t.name), inputTokens: usage.inputTokens, outputTokens: usage.outputTokens, turns: history.length, stopReason },
-      ip: meta.ip, userAgent: meta.userAgent, requestId: meta.requestId,
+      after, ip: meta.ip, userAgent: meta.userAgent, requestId: meta.requestId,
     }));
-    return { reply, toolsUsed: used, usage, model, stopReason };
   }
 
   /** Menjalankan satu alat; kesalahan dikembalikan ke model sebagai is_error, bukan dilempar. */
   async runTool(name: string, input: unknown, call: ToolCall, allowed: string[]): Promise<{ text: string; isError: boolean }> {
+    const out = await this.execTool(name, input, call, allowed);
+    if (!out.ok) return { text: out.message, isError: true };
+    let text = JSON.stringify(out.data);
+    if (text.length > MAX_TOOL_RESULT_CHARS) text = `${text.slice(0, MAX_TOOL_RESULT_CHARS)}… [dipotong: hasil terlalu besar, persempit cakupan]`;
+    return { text, isError: false };
+  }
+
+  /** Menjalankan alat atas nama pengguna (izin + RLS + batas cabang sama dengan UI). */
+  private async execTool(name: string, input: unknown, call: ToolCall, allowed: string[]): Promise<ToolOutcome> {
     const def = toolsFor(call.user).find((t) => t.spec.name === name);
-    if (!def || !allowed.includes(name)) return { text: `Alat "${name}" tidak tersedia untuk pengguna ini.`, isError: true };
+    if (!def || !allowed.includes(name)) return { ok: false, message: `Alat "${name}" tidak tersedia untuk pengguna ini.` };
     try {
-      const out = await def.run({ reports: this.reports, journals: this.journals, recon: this.recon, invoices: this.invoices, payables: this.payables }, call, input ?? {});
-      let text = JSON.stringify(out);
-      if (text.length > MAX_TOOL_RESULT_CHARS) text = `${text.slice(0, MAX_TOOL_RESULT_CHARS)}… [dipotong: hasil terlalu besar, persempit cakupan]`;
-      return { text, isError: false };
+      return { ok: true, data: await def.run({ reports: this.reports, journals: this.journals, recon: this.recon, invoices: this.invoices, payables: this.payables }, call, input ?? {}) };
     } catch (e) {
-      if (e instanceof ZodError) return { text: `Parameter tidak sah: ${e.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')}`, isError: true };
-      if (e instanceof DomainError) return { text: e.message, isError: true };
-      if (e instanceof HttpException) return { text: e.message, isError: true };
+      if (e instanceof ZodError) return { ok: false, message: `Parameter tidak sah: ${e.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')}` };
+      if (e instanceof DomainError) return { ok: false, message: e.message };
+      if (e instanceof HttpException) return { ok: false, message: e.message };
       this.log.error(`alat ${name} gagal: ${(e as Error).message}`);
-      return { text: 'Terjadi kesalahan internal saat membaca data.', isError: true };
+      return { ok: false, message: 'Terjadi kesalahan internal saat membaca data.' };
     }
   }
 
