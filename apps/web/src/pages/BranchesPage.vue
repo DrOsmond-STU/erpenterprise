@@ -91,7 +91,7 @@ async function confirmToggle(reason: string) {
       </div>
       <div class="card-note" v-else>Target bulanan {{ F.rpCompact(b.targetMonthly) }}</div>
       <div style="display:flex;gap:var(--sp-2);flex-wrap:wrap">
-        <button v-if="b.status === 'aktif' && (session.allBranches || session.branches.some((x) => x.code === b.code))" class="btn btn-sm" :class="{ 'btn-primary': ctx.branch === b.code }" :data-set-branch="b.code" @click="ctx.branch = b.code">{{ ctx.branch === b.code ? '✓ Aktif' : 'Pilih' }}</button>
+        <button v-if="b.status === 'aktif' && ctx.canUse(b.code)" class="btn btn-sm" :class="{ 'btn-primary': ctx.branch === b.code }" :data-set-branch="b.code" @click="ctx.branch = b.code">{{ ctx.branch === b.code ? '✓ Aktif' : 'Pilih' }}</button>
         <button v-if="session.can('org.branch.manage')" class="btn btn-sm btn-ghost" data-action="edit-branch" @click="openEdit(b)">Ubah</button>
         <button v-if="session.can('org.branch.manage') && !b.isHeadOffice" class="btn btn-sm btn-ghost" data-action="toggle-branch" @click="toggling = b; toggleError = ''">{{ b.status === 'aktif' ? 'Nonaktifkan' : 'Aktifkan' }}</button>
       </div>

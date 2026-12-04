@@ -194,6 +194,13 @@ async function main() {
     void tj;
     await post('tutup shift', `/pos/shifts/${shj.id}/close`, 'admin', { countedCash: sj.summary?.expectedCash ?? 250_000, note: 'Kas sesuai' });
     await post('posting shift', `/pos/shifts/${shj.id}/post`, 'osmond');
+    /* Toko Medan — shift diposting */
+    const shm = await post('buka shift', '/pos/shifts', 'admin', { warehouse: 'Medan', cashAccount: bankOf('MDN', true), settlementAccount: bankOf('MDN', false), openingCash: 200_000, date: '2026-11-21' });
+    await post('trx', `/pos/shifts/${shm.id}/transactions`, 'admin', { method: 'tunai', tendered: 1_000_000, lines: [{ sku: 'BRG-1108', qty: 2 }] });
+    await post('trx', `/pos/shifts/${shm.id}/transactions`, 'admin', { method: 'qris', reference: 'QR-241121', lines: [{ sku: 'BRG-4501', qty: 100 }] });
+    const sm = await must('shift', `/pos/shifts/${shm.id}`, { as: 'admin' });
+    await post('tutup shift', `/pos/shifts/${shm.id}/close`, 'admin', { countedCash: sm.summary?.expectedCash ?? 200_000, note: 'Kas sesuai' });
+    await post('posting shift', `/pos/shifts/${shm.id}/post`, 'osmond');
     const sh3 = await post('buka shift', '/pos/shifts', 'admin', { warehouse: 'Cikarang', cashAccount: bankOf('CKR', true), settlementAccount: bankOf('CKR', false), openingCash: 500_000, date: today });
     await post('trx', `/pos/shifts/${sh3.id}/transactions`, 'admin', { method: 'tunai', tendered: 500_000, lines: [{ sku: 'BRG-8302', qty: 3 }] });
   });
@@ -277,6 +284,15 @@ async function main() {
     const pr3 = await post('PR', '/purchasing/requisitions', 'sari', { branch: 'JKT', requestDate: '2026-12-01', neededDate: '2026-12-20', department: 'TI', description: 'Perangkat jaringan cadangan', priority: 'tinggi', submit: true, lines: [{ description: 'Switch 24 port gigabit', qty: 2, price: 4_800_000, expenseAccount: '5-3401' }] }, 'JKT');
     await post('setujui PR', `/purchasing/requisitions/${pr3.id}/approve`, 'osmond', {});
     await post('RFQ', '/purchasing/rfqs', 'sari', { requisitionId: pr3.id, date: today, deadline: plusDays(7), supplierIds: activeSup.slice(0, 3).map((s) => s.id) }, 'JKT');
+    /* Gudang Surabaya: PR dari staf gudang → disetujui → RFQ menunggu penawaran */
+    const prs = await post('PR', '/purchasing/requisitions', 'fitri', { branch: 'SBY', requestDate: '2026-11-24', neededDate: '2026-12-12', department: 'Gudang', description: 'Selang hidrolik untuk stok pengaman', priority: 'tinggi', submit: true, lines: [{ productId: prod('BRG-7811').id, qty: 60, price: 118_000 }] }, 'SBY');
+    await post('setujui PR', `/purchasing/requisitions/${prs.id}/approve`, 'osmond', { note: 'Stok selang habis' });
+    await post('RFQ', '/purchasing/rfqs', 'sari', { requisitionId: prs.id, date: '2026-11-26', deadline: plusDays(5), supplierIds: activeSup.slice(1, 3).map((s) => s.id) }, 'SBY');
+    /* Cabang Medan: PR disetujui → RFQ; satu PR menunggu */
+    const prm = await post('PR', '/purchasing/requisitions', 'sari', { branch: 'MDN', requestDate: '2026-11-17', neededDate: '2026-12-05', department: 'Operasional', description: 'Rantai transmisi untuk pelanggan perkebunan', priority: 'sedang', submit: true, lines: [{ productId: prod('BRG-8302').id, qty: 120, price: 97_000 }] }, 'MDN');
+    await post('setujui PR', `/purchasing/requisitions/${prm.id}/approve`, 'taufik', { note: 'Pesanan pelanggan sudah masuk' }).catch(() => post('setujui PR', `/purchasing/requisitions/${prm.id}/approve`, 'osmond', {}));
+    await post('RFQ', '/purchasing/rfqs', 'sari', { requisitionId: prm.id, date: '2026-11-19', deadline: plusDays(4), supplierIds: activeSup.slice(0, 2).map((s) => s.id) }, 'MDN');
+    await post('PR', '/purchasing/requisitions', 'sari', { branch: 'MDN', requestDate: '2026-12-02', neededDate: '2026-12-20', department: 'Umum', description: 'Alat pelindung diri gudang', priority: 'rendah', submit: true, lines: [{ description: 'Sepatu & helm keselamatan', qty: 12, price: 450_000, expenseAccount: '5-3701' }] }, 'MDN');
   });
 
   await step('PO barang → penerimaan → tagihan → pembayaran (CKR, SBY)', async () => {
@@ -315,6 +331,15 @@ async function main() {
       await post('ajukan', `/budgets/${b3.id}/submit`, 'sari');
     }
     await post('anggaran', '/budgets', 'sari', { branch: 'JKT', fiscalYear: 2027, name: 'Rancangan Anggaran Kantor Pusat 2027', fromActualYear: 2026, growthPct: 8 });
+    const bm = await post('anggaran', '/budgets', 'sari', { branch: 'MDN', fiscalYear: 2026, name: 'Anggaran Cabang Medan 2026', lines: [{ account: '5-2201', annual: 420_000_000 }, { account: '5-2401', annual: 96_000_000 }, { account: '5-3101', annual: 60_000_000 }, { account: '5-3301', annual: 144_000_000 }] });
+    await post('ajukan', `/budgets/${bm.id}/submit`, 'sari');
+    await post('setujui', `/budgets/${bm.id}/approve`, 'andi', {});
+    const ops = ccs.find((c) => c.code === 'PB-OPS');
+    if (ops) {
+      const bo = await post('anggaran', '/budgets', 'sari', { branch: 'MDN', costCenterId: ops.id, fiscalYear: 2026, name: 'Operasional — Medan 2026', lines: [{ account: '5-2401', annual: 72_000_000 }, { account: '5-3401', annual: 36_000_000 }] });
+      await post('ajukan', `/budgets/${bo.id}/submit`, 'sari');
+      await post('setujui', `/budgets/${bo.id}/approve`, 'andi', {});
+    }
   });
 
   await step('penawaran penjualan kantor pusat (draf, terkirim, diterima)', async () => {
@@ -326,6 +351,8 @@ async function main() {
     const q2 = await post('penawaran', '/crm/quotations', 'sari', { branch: 'JKT', customerId: (c2 ?? c1).id, quoteDate: '2026-11-28', validUntil: plusDays(21), lines: [{ productId: mnt.id, description: 'Kontrak perawatan mesin 12 bulan', kind: 'jasa', unit: 'bulan', qty: 12, price: mnt.price }] }, 'JKT');
     await post('kirim', `/crm/quotations/${q2.id}/send`, 'sari', undefined, 'JKT');
     await post('penawaran', '/crm/quotations', 'sari', { branch: 'JKT', customerId: (c3 ?? c1).id, quoteDate: today, validUntil: plusDays(30), lines: [{ productId: kal.id, description: 'Kalibrasi alat ukur tahunan', kind: 'jasa', unit: 'paket', qty: 3, price: kal.price }] }, 'JKT');
+    const qm = await post('penawaran', '/crm/quotations', 'sari', { branch: 'MDN', customerId: (c2 ?? c1).id, quoteDate: '2026-11-26', validUntil: plusDays(25), lines: [{ productId: prod('BRG-1108').id, description: prod('BRG-1108').name, kind: 'barang', unit: 'pcs', qty: 40, price: prod('BRG-1108').price }, { productId: mnt.id, description: 'Perawatan mesin di lokasi', kind: 'jasa', unit: 'paket', qty: 1, price: mnt.price }] }, 'MDN');
+    await post('kirim', `/crm/quotations/${qm.id}/send`, 'sari', undefined, 'MDN');
   });
 
   await step('kontak pelanggan & pemasok', async () => {
@@ -382,6 +409,11 @@ async function main() {
     /* Draf masa berjalan (November: PPN dari kasir & pembelian contoh) */
     const r = await call('/cash/tax/settlements', { as: 'sari', method: 'POST', body: { period: '2026-11' } });
     if (r.status >= 300 && r.body?.error?.code !== 'TAX_NOTHING') throw new Error(`setoran PPN 2026-11: ${r.status} ${JSON.stringify(r.body?.error).slice(0, 200)}`);
+  });
+
+  await step('proyek cabang Medan', async () => {
+    await post('proyek', '/projects', 'osmond', { branch: 'MDN', name: 'Pemasangan konveyor PKS Sumatera Agro', pmName: 'Taufik Hidayat', budget: 420_000_000, startDate: '2026-10-15', endDate: '2027-01-15', status: 'berjalan',
+      tasks: [{ name: 'Survei & desain', startDate: '2026-10-15', endDate: '2026-10-31', progress: 100, weight: 1 }, { name: 'Fabrikasi', startDate: '2026-11-01', endDate: '2026-12-15', progress: 55, weight: 3 }, { name: 'Pemasangan & uji coba', startDate: '2026-12-16', endDate: '2027-01-15', progress: 0, weight: 2 }] });
   });
 
   console.log('Data contoh: dokumen');
