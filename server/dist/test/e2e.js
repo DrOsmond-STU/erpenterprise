@@ -975,7 +975,7 @@ async function main() {
         const actv = await call(`/crm/opportunities/${op.body.id}/activities`, { method: 'POST', token: sari, branch: 'CKR', body: JSON.stringify({ kind: 'telepon', note: 'Konfirmasi kebutuhan panel', nextAction: 'Kirim penawaran', nextActionDate: '2026-09-26' }) });
         ok(actv.status === 200 && actv.body.nextAction === 'Kirim penawaran', 'aktivitas & tindak lanjut tercatat');
         /* Penawaran → pesanan → faktur */
-        const qBody = { opportunityId: op.body.id, customerId: cust.id, quoteDate: D, validUntil: '2026-10-25', lines: [{ description: 'Jasa instalasi panel', kind: 'jasa', unit: 'paket', qty: 1, price: 30_000_000 }] };
+        const qBody = { opportunityId: op.body.id, customerId: cust.id, quoteDate: D, validUntil: '2099-10-25', lines: [{ description: 'Jasa instalasi panel', kind: 'jasa', unit: 'paket', qty: 1, price: 30_000_000 }] };
         const qt = await call('/crm/quotations', { method: 'POST', token: sari, branch: 'CKR', body: JSON.stringify(qBody) });
         ok(qt.status === 201 && /^QT-2026-\d{4}$/.test(qt.body.docNo) && qt.body.status === 'draf' && qt.body.total === 33_300_000, 'penawaran dari peluang: PPN 11% dengan aturan faktur', qt.body);
         const op2 = await call(`/crm/opportunities/${op.body.id}`, { token: sari, branch: 'CKR' });
@@ -985,8 +985,8 @@ async function main() {
         ok(sent.status === 200 && sent.body.status === 'terkirim' && sent.body.sentByName === 'Sari Melati', 'penawaran terkirim');
         const lock = await call(`/crm/quotations/${qt.body.id}`, { method: 'PATCH', token: sari, branch: 'CKR', body: JSON.stringify({ lines: qBody.lines }) });
         ok(lock.status === 409 && lock.body.error.code === 'QUOTE_SENT', 'isi penawaran terkirim terkunci (hanya perpanjang)', lock.body);
-        const ext = await call(`/crm/quotations/${qt.body.id}`, { method: 'PATCH', token: sari, branch: 'CKR', body: JSON.stringify({ validUntil: '2026-11-10' }) });
-        ok(ext.status === 200 && ext.body.validUntil === '2026-11-10', 'masa berlaku penawaran terkirim dapat diperpanjang');
+        const ext = await call(`/crm/quotations/${qt.body.id}`, { method: 'PATCH', token: sari, branch: 'CKR', body: JSON.stringify({ validUntil: '2099-11-10' }) });
+        ok(ext.status === 200 && ext.body.validUntil === '2099-11-10', 'masa berlaku penawaran terkirim dapat diperpanjang');
         const acc = await call(`/crm/quotations/${qt.body.id}/accept`, { method: 'POST', token: sari, branch: 'CKR', body: '{}' });
         ok(acc.status === 200 && acc.body.status === 'diterima', 'penawaran dicatat diterima');
         ok((await call(`/crm/quotations/${qt.body.id}/order`, { method: 'POST', token: fitri, branch: 'SBY', body: '{}' })).status === 403, 'tanpa izin pesanan tidak dapat mengonversi penawaran');

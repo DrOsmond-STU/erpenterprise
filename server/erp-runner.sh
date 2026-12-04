@@ -7,6 +7,7 @@
 #    1. menjalankan migrasi basis data bila revisi kode berubah (Git Deploy);
 #    2. menyemai data contoh bila ~/erp-config/seed.request ada
 #       (baris 1 = kata sandi awal pengguna seed; berkas dihapus setelah dibaca);
+#       lalu data uji tambahan (seed:demo) bila ~/erp-config/demo.request ada;
 #    3. mematikan proses bila ~/erp-restart.request ada;
 #    4. menyalakan API bila belum/tidak berjalan.
 #
@@ -28,6 +29,7 @@ REV_FILE=$HOME_DIR/.erp-rev
 REV_FAILED=$HOME_DIR/.erp-rev-failed
 LOCKDIR=$HOME_DIR/.erp-runner.lock
 SEED_REQUEST=$CONF_DIR/seed.request
+DEMO_REQUEST=$CONF_DIR/demo.request
 RESTART_REQUEST=$HOME_DIR/erp-restart.request
 MIGRATE_REQUEST=$HOME_DIR/erp-migrate.request
 PORT=3620
@@ -106,6 +108,15 @@ if [ -f "$SEED_REQUEST" ]; then
     # SEED_PASSWORD di produksi (config.ts). Variabel lingkungan mengalahkan .env.
     NODE_ENV=development SEED_PASSWORD="$SEED_PW" node --env-file="$ENV_FILE" dist/seed/seed.js
     echo "--- seed kode keluar $? ---"
+  } >> "$INSTALL_LOG" 2>&1
+fi
+# Data uji tambahan untuk semua menu (lewat API, idempoten — dilewati bila sudah ada).
+if [ -f "$DEMO_REQUEST" ]; then
+  {
+    echo "=== $(date) menambah data uji (seed:demo) ==="
+    rm -f "$DEMO_REQUEST"
+    node --env-file="$ENV_FILE" dist/seed/demo.js
+    echo "--- seed:demo kode keluar $? ---"
   } >> "$INSTALL_LOG" 2>&1
 fi
 
