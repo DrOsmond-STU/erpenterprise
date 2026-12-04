@@ -114,8 +114,10 @@ fi
 if [ -f "$DEMO_REQUEST" ]; then
   {
     echo "=== $(date) menambah data uji (seed:demo) ==="
+    # Baris opsional "langkah: kasir,dokumen" = jalankan ulang hanya langkah itu.
+    DEMO_ONLY=$(sed -n 's/^langkah:[[:space:]]*//p' "$DEMO_REQUEST" | head -1 | tr -d '\r\n')
     rm -f "$DEMO_REQUEST"
-    node --env-file="$ENV_FILE" dist/seed/demo.js
+    DEMO_ONLY="$DEMO_ONLY" node --env-file="$ENV_FILE" dist/seed/demo.js
     echo "--- seed:demo kode keluar $? ---"
   } >> "$INSTALL_LOG" 2>&1
 fi

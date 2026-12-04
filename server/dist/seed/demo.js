@@ -81,7 +81,11 @@ async function main() {
     /** PO di bawah ambang persetujuan langsung disetujui; setujui hanya bila menunggu. */
     const approvePo = async (po, note) => { if (po.status === 'menunggu')
         await post('setujui PO', `/purchasing/orders/${po.id}/approve`, 'osmond', note ? { note } : {}); };
+    /* DEMO_ONLY=kasir,... — jalankan ulang hanya langkah yang namanya memuat kata kunci (tanpa cek penanda). */
+    const only = (process.env.DEMO_ONLY ?? '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
     const step = async (name, fn) => {
+        if (only.length && !only.some((k) => name.toLowerCase().includes(k)))
+            return;
         try {
             await fn();
             done.push(name);
@@ -95,7 +99,7 @@ async function main() {
     /* Penanda idempoten */
     const marker = await call(`/documents?q=${encodeURIComponent(MARKER)}`, { as: 'admin' });
     const docs = Array.isArray(marker.body) ? marker.body : marker.body?.data ?? marker.body?.documents ?? [];
-    if (docs.some((d) => d.name === MARKER)) {
+    if (!only.length && docs.some((d) => d.name === MARKER)) {
         console.log('Data contoh sudah ada — dilewati.');
         await app.close();
         return;
