@@ -666,6 +666,10 @@ Di server (sekali saja):
    Runner menjalankan migrasi saat revisi berubah, lalu menyalakan API.
 4. Data contoh: buat `~/erp-config/seed.request` berisi satu baris kata sandi awal
    (≥ 12 karakter) untuk pengguna seed; berkas dihapus setelah diproses.
+5. Data uji tambahan (semua menu terisi: transfer kas, opname, POS, penggajian,
+   pengadaan, anggaran & dokumen kantor pusat, dll.): buat berkas kosong
+   `~/erp-config/demo.request`. Dibuat lewat API (`npm run api:seed:demo` secara lokal),
+   idempoten, dan dilewati bila sudah pernah dijalankan.
 
 Berkas penanda lain: `~/erp-restart.request` (nyalakan ulang),
 `~/erp-migrate.request` (ulangi migrasi). Log: `~/erp-app.log`,

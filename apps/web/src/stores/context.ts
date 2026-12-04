@@ -38,6 +38,13 @@ export const useContext = defineStore('context', () => {
     }
   }
 
+  /** Cabang yang boleh dipakai sebagai konteks: "semua cabang" hanya bila diizinkan,
+      cabang lain hanya bila pengguna punya peran di cabang itu. */
+  const canUse = (code: string) => (code === 'ALL' ? session.allBranches : session.branches.some((b) => b.code === code));
+  /* Penjaga: pilihan dari tabel laporan (mis. konsolidasi) dapat memuat cabang yang
+     tidak dapat diakses pengguna — kembalikan ke pilihan sah agar halaman tidak 403. */
+  watch(branch, (b) => { if (session.branches.length && !canUse(b)) reconcile(); });
+
   const branchInfo = computed(() => session.branches.find((b) => b.code === branch.value) ?? null);
   const branchName = computed(() => (branch.value === 'ALL' ? 'Semua cabang (konsolidasi)' : branchInfo.value?.name ?? branch.value));
   const branchShort = computed(() => (branch.value === 'ALL' ? 'Konsolidasi' : branchInfo.value?.short_name ?? branch.value));
@@ -46,5 +53,5 @@ export const useContext = defineStore('context', () => {
   const nameOf = (code: string) => (code === 'ALL' ? 'Semua cabang' : session.branches.find((b) => b.code === code)?.name ?? code);
   const shortOf = (code: string) => (code === 'ALL' ? 'Konsolidasi' : session.branches.find((b) => b.code === code)?.short_name ?? code);
 
-  return { branch, period, railCollapsed, theme, reconcile, branchInfo, branchName, branchShort, periodInfo, periodLabel, nameOf, shortOf };
+  return { branch, period, railCollapsed, theme, reconcile, canUse, branchInfo, branchName, branchShort, periodInfo, periodLabel, nameOf, shortOf };
 });

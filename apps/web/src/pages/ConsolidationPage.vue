@@ -39,7 +39,7 @@ const totals = computed(() => data.value.kpis.reduce((t: any, k: any) => ({ reve
       <div class="table-scroll"><table class="table">
         <thead><tr><th>Cabang</th><th class="ta-r">Pendapatan</th><th class="ta-r">Laba kotor</th><th class="ta-r">Laba bersih</th><th class="ta-r">Margin</th><th class="ta-r">Kas</th><th class="ta-r">Total aset</th></tr></thead>
         <tbody>
-          <tr v-for="k in pgKpi.pageRows.value" :key="k.branch" @click="ctx.branch = k.branch">
+          <tr v-for="k in pgKpi.pageRows.value" :key="k.branch" :class="{ 'is-static': !ctx.canUse(k.branch) }" @click="ctx.canUse(k.branch) && (ctx.branch = k.branch)">
             <td><span class="cell-strong">{{ k.name }}</span></td><td class="ta-r num">{{ F.amt(k.revenue) }}</td><td class="ta-r num">{{ F.amt(k.gross) }}</td><td class="ta-r num" :class="{ neg: k.net < 0 }">{{ F.amt(k.net) }}</td><td class="ta-r num">{{ F.pct(k.netMargin) }}</td><td class="ta-r num">{{ F.amt(k.cash) }}</td><td class="ta-r num">{{ F.amt(k.totalAssets) }}</td>
           </tr>
         </tbody>

@@ -19,7 +19,8 @@ export const useAssistant = defineStore('assistant', () => {
   const session = useSession();
   const messages = ref<AssistantMessage[]>([]);
   const busy = ref(false);
-  const status = ref<{ enabled: boolean; model: string } | null>(null);
+  /** enabled = AI aktif; mode 'terbatas' = tanpa kunci API, jawaban dari templat data. */
+  const status = ref<{ enabled: boolean; mode?: 'ai' | 'terbatas'; model: string } | null>(null);
   let owner: string | null = null;
   let seq = 0;
 

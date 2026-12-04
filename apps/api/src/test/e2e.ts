@@ -1019,7 +1019,7 @@ async function main() {
     ok(actv.status === 200 && actv.body.nextAction === 'Kirim penawaran', 'aktivitas & tindak lanjut tercatat');
 
     /* Penawaran → pesanan → faktur */
-    const qBody = { opportunityId: op.body.id, customerId: cust.id, quoteDate: D, validUntil: '2026-10-25', lines: [{ description: 'Jasa instalasi panel', kind: 'jasa', unit: 'paket', qty: 1, price: 30_000_000 }] };
+    const qBody = { opportunityId: op.body.id, customerId: cust.id, quoteDate: D, validUntil: '2099-10-25', lines: [{ description: 'Jasa instalasi panel', kind: 'jasa', unit: 'paket', qty: 1, price: 30_000_000 }] };
     const qt = await call('/crm/quotations', { method: 'POST', token: sari, branch: 'CKR', body: JSON.stringify(qBody) });
     ok(qt.status === 201 && /^QT-2026-\d{4}$/.test(qt.body.docNo) && qt.body.status === 'draf' && qt.body.total === 33_300_000, 'penawaran dari peluang: PPN 11% dengan aturan faktur', qt.body);
     const op2 = await call(`/crm/opportunities/${op.body.id}`, { token: sari, branch: 'CKR' });
@@ -1029,8 +1029,8 @@ async function main() {
     ok(sent.status === 200 && sent.body.status === 'terkirim' && sent.body.sentByName === 'Sari Melati', 'penawaran terkirim');
     const lock = await call(`/crm/quotations/${qt.body.id}`, { method: 'PATCH', token: sari, branch: 'CKR', body: JSON.stringify({ lines: qBody.lines }) });
     ok(lock.status === 409 && lock.body.error.code === 'QUOTE_SENT', 'isi penawaran terkirim terkunci (hanya perpanjang)', lock.body);
-    const ext = await call(`/crm/quotations/${qt.body.id}`, { method: 'PATCH', token: sari, branch: 'CKR', body: JSON.stringify({ validUntil: '2026-11-10' }) });
-    ok(ext.status === 200 && ext.body.validUntil === '2026-11-10', 'masa berlaku penawaran terkirim dapat diperpanjang');
+    const ext = await call(`/crm/quotations/${qt.body.id}`, { method: 'PATCH', token: sari, branch: 'CKR', body: JSON.stringify({ validUntil: '2099-11-10' }) });
+    ok(ext.status === 200 && ext.body.validUntil === '2099-11-10', 'masa berlaku penawaran terkirim dapat diperpanjang');
     const acc = await call(`/crm/quotations/${qt.body.id}/accept`, { method: 'POST', token: sari, branch: 'CKR', body: '{}' });
     ok(acc.status === 200 && acc.body.status === 'diterima', 'penawaran dicatat diterima');
     ok((await call(`/crm/quotations/${qt.body.id}/order`, { method: 'POST', token: fitri, branch: 'SBY', body: '{}' })).status === 403, 'tanpa izin pesanan tidak dapat mengonversi penawaran');
@@ -1735,9 +1735,16 @@ async function main() {
   const assistant = app.get(AssistantService);
   assistant.useClientForTest(null);
   const st = await call('/assistant/status', { token: andi, branch: 'ALL' });
-  ok(st.status === 200 && st.body.enabled === false, 'status asisten: nonaktif tanpa kunci API', st.body);
-  const off1 = await call('/assistant/chat', { method: 'POST', token: andi, branch: 'ALL', body: JSON.stringify({ messages: [{ role: 'user', content: 'Berapa laba bulan ini?' }] }) });
-  ok(off1.status === 503 && off1.body.error.code === 'ASSISTANT_DISABLED', 'chat tanpa kunci API → 503 ASSISTANT_DISABLED', off1.body);
+  ok(st.status === 200 && st.body.enabled === false && st.body.mode === 'terbatas', 'status asisten: AI nonaktif tanpa kunci API → mode terbatas', st.body);
+  const off1 = await call('/assistant/chat', { method: 'POST', token: andi, branch: 'ALL', period: '2026-08', body: JSON.stringify({ messages: [{ role: 'user', content: 'Berapa laba Surabaya bulan ini?' }] }) });
+  ok(off1.status === 200 && off1.body.model === 'mode-terbatas' && off1.body.toolsUsed.length === 1 && off1.body.toolsUsed[0].name === 'laba_rugi' && off1.body.toolsUsed[0].input.cabang === 'SBY'
+    && /Laba rugi — Surabaya · Agu 2026/.test(off1.body.reply) && /\| Pendapatan \| Rp /.test(off1.body.reply), 'mode terbatas: pertanyaan laba dijawab dari laporan laba rugi cabang yang disebut', off1.body);
+  const off2 = await call('/assistant/chat', { method: 'POST', token: andi, branch: 'ALL', period: '2026-08', body: JSON.stringify({ messages: [{ role: 'user', content: 'Apakah ada selisih rekonsiliasi atau jurnal yang masih menunggu posting?' }] }) });
+  ok(off2.status === 200 && off2.body.toolsUsed.map((t: any) => t.name).join() === 'rekonsiliasi,daftar_jurnal' && off2.body.toolsUsed[1].input.status === 'pending', 'mode terbatas: satu pertanyaan dapat membaca beberapa laporan', off2.body.toolsUsed);
+  const off3 = await call('/assistant/chat', { method: 'POST', token: taufik, branch: 'MDN', period: '2026-08', body: JSON.stringify({ messages: [{ role: 'user', content: 'Tunjukkan neraca Jakarta' }] }) });
+  ok(off3.status === 200 && off3.body.toolsUsed[0]?.ok === false && /akses ke cabang JKT/.test(off3.body.reply) && !/Total aset/.test(off3.body.reply), 'mode terbatas: manajer Medan tetap tidak dapat membaca neraca Jakarta', off3.body);
+  const off4 = await call('/assistant/chat', { method: 'POST', token: andi, branch: 'ALL', body: JSON.stringify({ messages: [{ role: 'user', content: 'halo, apa kabar?' }] }) });
+  ok(off4.status === 200 && off4.body.toolsUsed.length === 0 && /mode terbatas/.test(off4.body.reply), 'mode terbatas: pertanyaan yang tidak dikenali dijawab dengan daftar topik', off4.body);
   const fitriChat = await call('/assistant/chat', { method: 'POST', token: fitri, branch: 'SBY', body: JSON.stringify({ messages: [{ role: 'user', content: 'halo' }] }) });
   ok(fitriChat.status === 403, 'pengguna tanpa izin laporan tidak dapat memakai asisten', fitriChat.status);
   const badShape = await call('/assistant/chat', { method: 'POST', token: andi, branch: 'ALL', body: JSON.stringify({ messages: [{ role: 'user', content: 'a' }, { role: 'assistant', content: 'b' }] }) });
