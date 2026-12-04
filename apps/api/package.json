@@ -10,7 +10,8 @@
     "dev": "npm run build && node --env-file-if-exists=.env --watch dist/main.js",
     "migrate": "node --env-file-if-exists=.env dist/db/migrate.js",
     "seed": "node --env-file-if-exists=.env dist/seed/seed.js",
-    "test:e2e": "node --env-file-if-exists=.env dist/test/e2e.js"
+    "test:e2e": "node --env-file-if-exists=.env dist/test/e2e.js",
+    "seed:demo": "node --env-file-if-exists=.env dist/seed/demo.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.128.0",

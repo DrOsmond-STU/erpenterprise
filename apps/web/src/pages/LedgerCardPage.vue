@@ -27,7 +27,13 @@ watch([coa, banks], () => {
   if (route.query.rekening && banks.value) account.value = banks.value.accounts.find((b: any) => b.code === route.query.rekening)?.glAccountCode ?? account.value;
   else if (list.length && (!cur || cur.type !== 'detail')) account.value = list.find((a: any) => a.type === 'detail' && (!cur || a.code.startsWith(cur.code.replace(/0+$/, ''))))?.code ?? list.find((a: any) => a.type === 'detail')?.code ?? '';
 }, { immediate: true });
-const { data: card, loading, reload } = useLoader(() => (account.value ? get(`/ledger/accounts/${account.value}/card`) : Promise.resolve(null)), [account]);
+/* Muat kartu hanya setelah akun dipastikan akun detail: tautan dari laporan dapat
+   membawa akun induk (mis. 4-1100) yang baru dipetakan ke detail setelah bagan akun termuat. */
+const cardAccount = computed(() => {
+  const a = coa.value?.accounts?.find((x: any) => x.code === account.value);
+  return a && a.type === 'detail' ? a.code : '';
+});
+const { data: card, loading, reload } = useLoader(() => (cardAccount.value ? get(`/ledger/accounts/${cardAccount.value}/card`) : Promise.resolve(null)), [cardAccount]);
 const pg = usePaged<any>(() => card.value?.lines ?? [], 50);
 watch(account, pg.reset);
 /** Saldo pindahan di awal halaman: saldo berjalan baris terakhir halaman sebelumnya. */
