@@ -40,16 +40,18 @@ async function main() {
 
   /* Token akses untuk pengguna seed tanpa kata sandi: sesi dibuat seperti login. */
   const tokens = new Map<string, string>();
-  const users = await db.run(systemContext(), async (c) => (await c.query(
-    `SELECT id, email, display_name, company_id FROM users WHERE status = 'aktif' AND lower(email) = ANY($1)`,
-    [['admin@knm.co.id', 'andi@knm.co.id', 'sari@knm.co.id', 'osmond@knm.co.id', 'fitri@knm.co.id', 'taufik@knm.co.id']])).rows);
-  for (const u of users) {
-    const sid = await db.run(systemContext(), async (c) => (await c.query(
-      'INSERT INTO sessions (user_id, refresh_token_hash, ip, user_agent, expires_at) VALUES ($1,$2,$3,$4,$5) RETURNING id',
-      [u.id, createHash('sha256').update(randomBytes(32)).digest('hex'), '127.0.0.1', 'seed-demo', new Date(Date.now() + 2 * 3_600_000)])).rows[0].id);
-    tokens.set(u.email.split('@')[0], jwt.sign({ sub: u.id, sid, cid: u.company_id, email: u.email, name: u.display_name }, cfg.JWT_SECRET,
-      { algorithm: 'HS256', expiresIn: 7200, audience: 'erp-api', issuer: 'erp-auth' }));
-  }
+  const mint = async (emails: string[]) => {
+    const rows = await db.run(systemContext(), async (c) => (await c.query(
+      `SELECT id, email, display_name, company_id FROM users WHERE status = 'aktif' AND lower(email) = ANY($1)`, [emails])).rows);
+    for (const u of rows) {
+      const sid = await db.run(systemContext(), async (c) => (await c.query(
+        'INSERT INTO sessions (user_id, refresh_token_hash, ip, user_agent, expires_at) VALUES ($1,$2,$3,$4,$5) RETURNING id',
+        [u.id, createHash('sha256').update(randomBytes(32)).digest('hex'), '127.0.0.1', 'seed-demo', new Date(Date.now() + 2 * 3_600_000)])).rows[0].id);
+      tokens.set(u.email.split('@')[0], jwt.sign({ sub: u.id, sid, cid: u.company_id, email: u.email, name: u.display_name }, cfg.JWT_SECRET,
+        { algorithm: 'HS256', expiresIn: 7200, audience: 'erp-api', issuer: 'erp-auth' }));
+    }
+  };
+  await mint(['admin@knm.co.id', 'andi@knm.co.id', 'sari@knm.co.id', 'osmond@knm.co.id', 'fitri@knm.co.id', 'taufik@knm.co.id', 'kasir@knm.co.id']);
   for (const who of ['admin', 'andi', 'sari', 'osmond', 'fitri']) if (!tokens.has(who)) throw new Error(`Pengguna seed ${who}@knm.co.id tidak ditemukan/aktif.`);
 
   /* Pastikan data contoh dasar modul yang ditambahkan setelah seed pertama sudah ada
@@ -174,38 +176,50 @@ async function main() {
   });
 
   await step('kasir/POS (shift diposting, ditutup, terbuka)', async () => {
-    const sh1 = await post('buka shift', '/pos/shifts', 'admin', { warehouse: 'Cikarang', cashAccount: bankOf('CKR', true), settlementAccount: bankOf('CKR', false), openingCash: 500_000, date: '2026-11-27' });
-    await post('trx', `/pos/shifts/${sh1.id}/transactions`, 'admin', { method: 'tunai', tendered: 1_000_000, lines: [{ sku: 'BRG-1108', qty: 2 }] });
-    await post('trx', `/pos/shifts/${sh1.id}/transactions`, 'admin', { method: 'qris', reference: 'QR-240117', lines: [{ sku: 'BRG-4501', qty: 50 }, { sku: 'BRG-2217', qty: 4 }] });
-    await post('trx', `/pos/shifts/${sh1.id}/transactions`, 'admin', { method: 'debit', reference: 'EDC-55102', lines: [{ sku: 'BRG-0885', qty: 1 }] });
-    const t4 = await post('trx', `/pos/shifts/${sh1.id}/transactions`, 'admin', { method: 'tunai', tendered: 100_000, lines: [{ sku: 'BRG-4501', qty: 5 }] });
+    /* Akun kasir khusus data uji: shift admin yang sudah ada tidak disentuh.
+       Kata sandi sementara tidak dicatat — administrator mengatur ulang lewat menu Pengguna. */
+    if (!tokens.has('kasir')) {
+      const r = await call('/admin/users', { as: 'admin', method: 'POST', body: { email: 'kasir@knm.co.id', name: 'Kasir Toko', roles: [{ role: 'kasir', branch: 'ALL' }] } });
+      if (r.status >= 300 && r.status !== 409) throw new Error(`akun kasir: ${r.status} ${JSON.stringify(r.body?.error ?? r.body).slice(0, 200)}`);
+      await mint(['kasir@knm.co.id']);
+      if (!tokens.has('kasir')) throw new Error('akun kasir@knm.co.id tidak aktif');
+    }
+    /* Akun baru wajib ganti kata sandi sementara sebelum memakai API. Kata sandi sementara
+       tidak diketahui siapa pun, jadi kewajiban itu dilepas selama akun belum pernah login;
+       "Atur ulang kata sandi" di menu Pengguna memasangnya kembali. */
+    await db.run(systemContext(), (c) => c.query(`UPDATE users SET must_change_password = false WHERE lower(email) = 'kasir@knm.co.id' AND last_login_at IS NULL`));
+    const sh1 = await post('buka shift', '/pos/shifts', 'kasir', { warehouse: 'Cikarang', cashAccount: bankOf('CKR', true), settlementAccount: bankOf('CKR', false), openingCash: 500_000, date: '2026-11-27' });
+    await post('trx', `/pos/shifts/${sh1.id}/transactions`, 'kasir', { method: 'tunai', tendered: 1_000_000, lines: [{ sku: 'BRG-1108', qty: 2 }] });
+    await post('trx', `/pos/shifts/${sh1.id}/transactions`, 'kasir', { method: 'qris', reference: 'QR-240117', lines: [{ sku: 'BRG-4501', qty: 50 }, { sku: 'BRG-2217', qty: 4 }] });
+    await post('trx', `/pos/shifts/${sh1.id}/transactions`, 'kasir', { method: 'debit', reference: 'EDC-55102', lines: [{ sku: 'BRG-0885', qty: 1 }] });
+    const t4 = await post('trx', `/pos/shifts/${sh1.id}/transactions`, 'kasir', { method: 'tunai', tendered: 100_000, lines: [{ sku: 'BRG-4501', qty: 5 }] });
     const v = await post('void', `/pos/transactions/${t4.id}/void`, 'osmond', { reason: 'Pelanggan batal membeli' });
-    await post('tutup shift', `/pos/shifts/${sh1.id}/close`, 'admin', { countedCash: v.summary.expectedCash, note: 'Kas sesuai' });
+    await post('tutup shift', `/pos/shifts/${sh1.id}/close`, 'kasir', { countedCash: v.summary.expectedCash, note: 'Kas sesuai' });
     await post('posting shift', `/pos/shifts/${sh1.id}/post`, 'osmond');
-    const sh2 = await post('buka shift', '/pos/shifts', 'admin', { warehouse: 'Surabaya', cashAccount: bankOf('SBY', true), settlementAccount: bankOf('SBY', false), openingCash: 300_000, date: '2026-12-02' });
-    await post('trx', `/pos/shifts/${sh2.id}/transactions`, 'admin', { method: 'tunai', tendered: 500_000, lines: [{ sku: 'BRG-3390', qty: 8 }] });
-    const t6 = await post('trx', `/pos/shifts/${sh2.id}/transactions`, 'admin', { method: 'transfer', reference: 'BCA-8812', lines: [{ sku: 'BRG-6110', qty: 1 }] }).catch(() =>
-      post('trx', `/pos/shifts/${sh2.id}/transactions`, 'admin', { method: 'qris', reference: 'QR-240212', lines: [{ sku: 'BRG-6110', qty: 1 }] }));
+    const sh2 = await post('buka shift', '/pos/shifts', 'kasir', { warehouse: 'Surabaya', cashAccount: bankOf('SBY', true), settlementAccount: bankOf('SBY', false), openingCash: 300_000, date: '2026-12-02' });
+    await post('trx', `/pos/shifts/${sh2.id}/transactions`, 'kasir', { method: 'tunai', tendered: 500_000, lines: [{ sku: 'BRG-3390', qty: 8 }] });
+    const t6 = await post('trx', `/pos/shifts/${sh2.id}/transactions`, 'kasir', { method: 'transfer', reference: 'BCA-8812', lines: [{ sku: 'BRG-6110', qty: 1 }] }).catch(() =>
+      post('trx', `/pos/shifts/${sh2.id}/transactions`, 'kasir', { method: 'qris', reference: 'QR-240212', lines: [{ sku: 'BRG-6110', qty: 1 }] }));
     void t6;
-    const s2 = await must('shift', `/pos/shifts/${sh2.id}`, { as: 'admin' });
-    await post('tutup shift', `/pos/shifts/${sh2.id}/close`, 'admin', { countedCash: (s2.summary?.expectedCash ?? 300_000) - 2_000, note: 'Selisih kurang Rp2.000 — menunggu posting supervisor' });
+    const s2 = await must('shift', `/pos/shifts/${sh2.id}`, { as: 'kasir' });
+    await post('tutup shift', `/pos/shifts/${sh2.id}/close`, 'kasir', { countedCash: (s2.summary?.expectedCash ?? 300_000) - 2_000, note: 'Selisih kurang Rp2.000 — menunggu posting supervisor' });
     /* Toko kantor pusat (gudang Jakarta, stok dari transfer contoh) — shift diposting */
-    const shj = await post('buka shift', '/pos/shifts', 'admin', { warehouse: 'Jakarta', cashAccount: bankOf('JKT', true), settlementAccount: bankOf('JKT', false), openingCash: 250_000, date: '2026-11-30' });
-    await post('trx', `/pos/shifts/${shj.id}/transactions`, 'admin', { method: 'tunai', tendered: 300_000, lines: [{ sku: 'BRG-4501', qty: 40 }] });
-    const tj = await post('trx', `/pos/shifts/${shj.id}/transactions`, 'admin', { method: 'qris', reference: 'QR-241130', lines: [{ sku: 'BRG-2217', qty: 6 }] });
-    const sj = await must('shift', `/pos/shifts/${shj.id}`, { as: 'admin' });
+    const shj = await post('buka shift', '/pos/shifts', 'kasir', { warehouse: 'Jakarta', cashAccount: bankOf('JKT', true), settlementAccount: bankOf('JKT', false), openingCash: 250_000, date: '2026-11-30' });
+    await post('trx', `/pos/shifts/${shj.id}/transactions`, 'kasir', { method: 'tunai', tendered: 300_000, lines: [{ sku: 'BRG-4501', qty: 40 }] });
+    const tj = await post('trx', `/pos/shifts/${shj.id}/transactions`, 'kasir', { method: 'qris', reference: 'QR-241130', lines: [{ sku: 'BRG-2217', qty: 6 }] });
+    const sj = await must('shift', `/pos/shifts/${shj.id}`, { as: 'kasir' });
     void tj;
-    await post('tutup shift', `/pos/shifts/${shj.id}/close`, 'admin', { countedCash: sj.summary?.expectedCash ?? 250_000, note: 'Kas sesuai' });
+    await post('tutup shift', `/pos/shifts/${shj.id}/close`, 'kasir', { countedCash: sj.summary?.expectedCash ?? 250_000, note: 'Kas sesuai' });
     await post('posting shift', `/pos/shifts/${shj.id}/post`, 'osmond');
     /* Toko Medan — shift diposting */
-    const shm = await post('buka shift', '/pos/shifts', 'admin', { warehouse: 'Medan', cashAccount: bankOf('MDN', true), settlementAccount: bankOf('MDN', false), openingCash: 200_000, date: '2026-11-21' });
-    await post('trx', `/pos/shifts/${shm.id}/transactions`, 'admin', { method: 'tunai', tendered: 1_000_000, lines: [{ sku: 'BRG-1108', qty: 2 }] });
-    await post('trx', `/pos/shifts/${shm.id}/transactions`, 'admin', { method: 'qris', reference: 'QR-241121', lines: [{ sku: 'BRG-4501', qty: 100 }] });
-    const sm = await must('shift', `/pos/shifts/${shm.id}`, { as: 'admin' });
-    await post('tutup shift', `/pos/shifts/${shm.id}/close`, 'admin', { countedCash: sm.summary?.expectedCash ?? 200_000, note: 'Kas sesuai' });
+    const shm = await post('buka shift', '/pos/shifts', 'kasir', { warehouse: 'Medan', cashAccount: bankOf('MDN', true), settlementAccount: bankOf('MDN', false), openingCash: 200_000, date: '2026-11-21' });
+    await post('trx', `/pos/shifts/${shm.id}/transactions`, 'kasir', { method: 'tunai', tendered: 1_000_000, lines: [{ sku: 'BRG-1108', qty: 2 }] });
+    await post('trx', `/pos/shifts/${shm.id}/transactions`, 'kasir', { method: 'qris', reference: 'QR-241121', lines: [{ sku: 'BRG-4501', qty: 100 }] });
+    const sm = await must('shift', `/pos/shifts/${shm.id}`, { as: 'kasir' });
+    await post('tutup shift', `/pos/shifts/${shm.id}/close`, 'kasir', { countedCash: sm.summary?.expectedCash ?? 200_000, note: 'Kas sesuai' });
     await post('posting shift', `/pos/shifts/${shm.id}/post`, 'osmond');
-    const sh3 = await post('buka shift', '/pos/shifts', 'admin', { warehouse: 'Cikarang', cashAccount: bankOf('CKR', true), settlementAccount: bankOf('CKR', false), openingCash: 500_000, date: today });
-    await post('trx', `/pos/shifts/${sh3.id}/transactions`, 'admin', { method: 'tunai', tendered: 500_000, lines: [{ sku: 'BRG-8302', qty: 3 }] });
+    const sh3 = await post('buka shift', '/pos/shifts', 'kasir', { warehouse: 'Cikarang', cashAccount: bankOf('CKR', true), settlementAccount: bankOf('CKR', false), openingCash: 500_000, date: today });
+    await post('trx', `/pos/shifts/${sh3.id}/transactions`, 'kasir', { method: 'tunai', tendered: 500_000, lines: [{ sku: 'BRG-8302', qty: 3 }] });
   });
 
   console.log('Data contoh: SDM & aset');
@@ -428,7 +442,7 @@ async function main() {
       { name: 'Polis Asuransi Aset Tetap 2026', docType: 'Polis', folder: 'Keuangan / Asuransi', expiryDate: '2026-12-31', text: 'Polis all-risk mesin & kendaraan operasional tahun 2026.\n' },
       { name: 'Sertifikat ISO 9001:2015', docType: 'Sertifikat', folder: 'Mutu', expiryDate: '2027-09-14', text: 'Sertifikat sistem manajemen mutu — lingkup: manufaktur komponen logam.\n' },
       { name: 'SPT Masa PPN Oktober 2026', docType: 'Pajak', folder: 'Keuangan / Pajak', text: 'Bukti penerimaan elektronik SPT Masa PPN masa Oktober 2026.\n' },
-      { name: MARKER, docType: 'Panduan', folder: 'Panduan', text: 'Data contoh untuk uji aplikasi. Dibuat otomatis oleh seed:demo.\nLogin contoh: admin@, andi@, sari@, osmond@, fitri@, taufik@knm.co.id.\n' },
+      { name: MARKER, docType: 'Panduan', folder: 'Panduan', text: 'Data contoh untuk uji aplikasi. Dibuat otomatis oleh seed:demo.\nLogin contoh: admin@, andi@, sari@, osmond@, fitri@, taufik@knm.co.id; kasir@knm.co.id (kasir toko — atur kata sandi lewat menu Pengguna).\n' },
     ];
     for (const d of docs) await post('dokumen', '/documents', 'sari', { name: d.name, docType: d.docType, folder: d.folder, expiryDate: (d as any).expiryDate, file: file(`${d.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.txt`, d.text) });
   });
