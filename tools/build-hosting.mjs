@@ -2,6 +2,8 @@
  * Merakit pohon deploy untuk shared hosting cPanel (tanpa build di server):
  *
  *   <out>/               hasil build SPA (index.html, assets/) + .htaccess
+ *   <out>/landing/       landing page statis (apps/landing/public) — docroot
+ *                        aplikasierpaccounting.semestateknologiutama.com
  *   <out>/server/        dist API, node_modules produksi, @erp/domain, aset purwarupa
  *                        untuk seed, erp-runner.sh
  *
@@ -23,6 +25,7 @@ mkdirSync(resolve(out, 'server'), { recursive: true });
 
 cpSync(must(resolve(root, 'apps/web/dist')), out, { recursive: true });
 cpSync(resolve(root, 'infra/hosting/htaccess'), resolve(out, '.htaccess'));
+cpSync(must(resolve(root, 'apps/landing/public')), resolve(out, 'landing'), { recursive: true });
 cpSync(must(resolve(root, 'apps/api/dist')), resolve(out, 'server/dist'), { recursive: true });
 cpSync(resolve(root, 'infra/hosting/erp-runner.sh'), resolve(out, 'server/erp-runner.sh'));
 cpSync(resolve(root, 'infra/hosting/env.example'), resolve(out, 'server/env.example'));
