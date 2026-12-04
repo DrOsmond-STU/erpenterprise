@@ -40,8 +40,25 @@ async function logout() { close(); await session.logout(); router.push('/masuk')
 const inboxCount = ref(0);
 let timer: ReturnType<typeof setInterval> | null = null;
 async function refreshInbox() { if (!session.isAuthenticated) return; try { inboxCount.value = (await get('/inbox', { scoped: false })).count ?? 0; } catch { /* abaikan */ } }
-onMounted(() => { refreshInbox(); timer = setInterval(refreshInbox, 60_000); });
-onUnmounted(() => { if (timer) clearInterval(timer); });
+/*
+ * Tombol Asisten melayang: disembunyikan saat halaman digulir ke bawah agar tidak
+ * menutupi isi tabel, muncul lagi saat digulir ke atas atau di ujung halaman.
+ */
+const showFab = computed(() => session.can('ledger.report.read') && route.path !== '/asisten');
+const fabHidden = ref(false);
+let lastY = 0;
+function onScroll() {
+  const y = window.scrollY;
+  const atEnd = window.innerHeight + y >= document.documentElement.scrollHeight - 24;
+  if (y < 120 || atEnd) fabHidden.value = false;
+  else if (y > lastY + 4) fabHidden.value = true;
+  else if (y < lastY - 4) fabHidden.value = false;
+  lastY = y;
+}
+watch(() => route.path, () => { fabHidden.value = false; lastY = 0; });
+
+onMounted(() => { refreshInbox(); timer = setInterval(refreshInbox, 60_000); window.addEventListener('scroll', onScroll, { passive: true }); });
+onUnmounted(() => { if (timer) clearInterval(timer); window.removeEventListener('scroll', onScroll); });
 watch(() => route.path, refreshInbox);
 const months = computed(() => session.periods.filter((p) => p.group === 'Bulan'));
 const others = computed(() => session.periods.filter((p) => p.group !== 'Bulan'));
@@ -145,11 +162,11 @@ const others = computed(() => session.periods.filter((p) => p.group !== 'Bulan')
         <div class="contextbar-spacer"></div>
       </div>
 
-      <main class="content" id="content" @click="openMenu && close()">
+      <main class="content" :class="{ 'has-fab': showFab }" id="content" @click="openMenu && close()">
         <div class="content-inner"><slot /></div>
       </main>
     </div>
-    <RouterLink v-if="session.can('ledger.report.read') && route.path !== '/asisten'" to="/asisten" class="fab" aria-label="Buka Asisten AI">
+    <RouterLink v-if="showFab" to="/asisten" class="fab" :class="{ 'is-hidden': fabHidden }" :tabindex="fabHidden ? -1 : undefined" :aria-hidden="fabHidden ? 'true' : undefined" aria-label="Buka Asisten AI">
       <Icon name="sparkles" /><span class="fab-label">Tanya Asisten AI</span>
     </RouterLink>
   </div>

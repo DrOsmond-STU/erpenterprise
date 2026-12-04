@@ -334,8 +334,11 @@ body { font-family: var(--font-ui); background: var(--canvas); color: var(--ink-
   width: 56px; height: 56px; border-radius: 999px;
   display: flex; align-items: center; justify-content: center;
   background: var(--grad-brand); color: #fff; box-shadow: var(--shadow-soft-3xl);
-  transition: box-shadow .2s ease, transform .2s ease;
+  transition: box-shadow .2s ease, transform .2s ease, opacity .2s ease;
 }
+.fab.is-hidden { opacity: 0; transform: translateY(16px) scale(.9); pointer-events: none; }
+/* Ruang di bawah konten agar baris terakhir tabel tidak tertutup tombol melayang. */
+.content.has-fab { padding-bottom: calc(56px + var(--sp-6) * 2); }
 .fab svg { width: 24px; height: 24px; }
 .fab:hover { transform: scale(1.06); }
 .fab:active { opacity: .85; transform: none; }
@@ -459,6 +462,7 @@ body { font-family: var(--font-ui); background: var(--canvas); color: var(--ink-
   .content-inner > .page-head:first-child { padding: var(--sp-5) var(--sp-4); }
   .content-inner > .page-head:first-child .page-title { font-size: 21px; }
   .fab { right: var(--sp-4); bottom: calc(var(--sp-4) + env(safe-area-inset-bottom, 0px)); width: 52px; height: 52px; }
+  .content.has-fab { padding-bottom: calc(52px + var(--sp-4) * 2 + env(safe-area-inset-bottom, 0px)); }
   .toasts { bottom: calc(var(--sp-4) + 64px); }
   .kpi-value { font-size: 18px; }
 }
@@ -471,3 +475,8 @@ body { font-family: var(--font-ui); background: var(--canvas); color: var(--ink-
 td > .code { display: inline-block; margin-right: 8px; color: var(--ink-3); }
 .kpi-value { overflow-wrap: anywhere; }
 h2.card-title, h3.card-title { display: flex; align-items: center; gap: 8px; }
+
+@media print {
+  .fab { display: none; }
+  .content.has-fab { padding: 0; }
+}
